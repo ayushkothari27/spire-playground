@@ -1,0 +1,14 @@
+# Build output
+bin/
+web/dist/*
+!web/dist/.gitkeep
+web/node_modules/
+
+# Created by scripts/bootstrap.sh; only valid for one SPIRE server
+deploy/.env
+deploy/spire/bootstrap.crt
+
+# Editors and OS
+.DS_Store
+.idea/
+.vscode/

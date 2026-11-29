@@ -1,0 +1,103 @@
+# The full stack: SPIRE server and agent, demo workloads, and the Control Room.
+# Start it with `make up` (runs scripts/bootstrap.sh), not `docker compose up`,
+# because the agent needs a trust bundle and join token created first.
+name: spire-control-room
+
+services:
+  # Issues identities and stores registration entries.
+  spire-server:
+    image: ghcr.io/spiffe/spire-server:1.14.0
+    # Root, so the shared admin socket and data volume have no permission issues locally.
+    user: "0"
+    command: ["-config", "/opt/spire/conf/server/server.conf"]
+    volumes:
+      - ./spire:/opt/spire/conf/server:ro
+      - server-data:/opt/spire/data/server
+      # Admin API socket, shared only with control-room.
+      - server-socket:/run/spire/server
+    healthcheck:
+      test: ["CMD", "/opt/spire/bin/spire-server", "healthcheck", "-socketPath", "/run/spire/server/api.sock"]
+      interval: 2s
+      retries: 30
+
+  # Attests to the server, then hands SVIDs to workloads over the Workload API socket.
+  spire-agent:
+    image: ghcr.io/spiffe/spire-agent:1.14.0
+    # JOIN_TOKEN comes from deploy/.env, written by scripts/bootstrap.sh. It is single-use.
+    command: ["-config", "/opt/spire/conf/agent/agent.conf", "-joinToken", "${JOIN_TOKEN:-run-make-up}"]
+    depends_on:
+      spire-server:
+        condition: service_healthy
+    volumes:
+      - ./spire:/opt/spire/conf/agent:ro
+      - agent-data:/opt/spire/data/agent
+      - agent-socket:/run/spire/sockets
+    healthcheck:
+      test: ["CMD", "/opt/spire/bin/spire-agent", "healthcheck", "-socketPath", "/run/spire/sockets/agent.sock"]
+      interval: 2s
+      retries: 30
+
+  # The dashboard. Bound to localhost only: it can read every identity in the system.
+  control-room:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile
+      target: control-room
+    user: "0"
+    ports:
+      - "127.0.0.1:8080:8080"
+    depends_on:
+      spire-server:
+        condition: service_healthy
+    volumes:
+      - server-socket:/run/spire/server:ro
+
+  # Demo workloads. They share the agent's process namespace so the agent's
+  # "unix" attestor can read their UIDs; the UID decides each one's identity.
+  demo-server:
+    build: &workload-build
+      context: ..
+      dockerfile: deploy/Dockerfile
+      target: workload
+    user: "1001"
+    pid: "service:spire-agent"
+    environment:
+      MODE: server
+    volumes:
+      - agent-socket:/run/spire/sockets:ro
+    depends_on:
+      spire-agent:
+        condition: service_healthy
+    # The demo client connects to "server:8443".
+    networks:
+      default:
+        aliases: [server]
+
+  demo-client:
+    build: *workload-build
+    user: "1002"
+    pid: "service:spire-agent"
+    environment:
+      MODE: client
+    volumes:
+      - agent-socket:/run/spire/sockets:ro
+    depends_on: [demo-server]
+
+  # Same code as the client but a different UID, so the server rejects it.
+  # Start it with: make intruder
+  demo-intruder:
+    build: *workload-build
+    user: "1003"
+    pid: "service:spire-agent"
+    profiles: ["intruder"]
+    environment:
+      MODE: client
+    volumes:
+      - agent-socket:/run/spire/sockets:ro
+    depends_on: [demo-server]
+
+volumes:
+  server-data:
+  server-socket:
+  agent-data:
+  agent-socket:

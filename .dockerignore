@@ -1,0 +1,6 @@
+# Keep the Docker build context small and avoid copying local build output.
+.git
+web/node_modules
+web/dist
+deploy/.env
+deploy/spire/bootstrap.crt
