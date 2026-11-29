@@ -3,10 +3,9 @@
 #   1. SPIRE server
 #   2. Trust bundle + one-time join token for the agent
 #   3. SPIRE agent
-#   4. Registration entries for the demo workloads
-#   5. Control Room and demo workloads
+#   4. Control Room
 #
-# Safe to re-run: existing tokens and entries are reused.
+# Safe to re-run: an existing join token is reused.
 set -euo pipefail
 
 cd "$(dirname "$0")/../deploy"
@@ -32,23 +31,7 @@ fi
 step "Starting SPIRE agent"
 compose up -d --wait spire-agent
 
-step "Registering demo workloads"
-register() {
-  local id=$1 uid=$2
-  if server entry show -spiffeID "$id" | grep -q "Entry ID"; then
-    echo "   $id (already registered)"
-  else
-    # 60s certificates so rotation is visible in the dashboard.
-    server entry create -parentID spiffe://example.org/agent \
-      -spiffeID "$id" -selector "unix:uid:${uid}" -x509SVIDTTL 60 >/dev/null
-    echo "   $id  <-  unix:uid:${uid}"
-  fi
-}
-register spiffe://example.org/server   1001
-register spiffe://example.org/client   1002
-register spiffe://example.org/intruder 1003
-
-step "Building and starting Control Room and demo workloads"
-compose up -d --build --wait control-room demo-server demo-client
+step "Building and starting Control Room"
+compose up -d --build --wait control-room
 
 printf '\nReady: http://localhost:8080\n'

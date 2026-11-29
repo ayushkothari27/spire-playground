@@ -1,4 +1,4 @@
-# The full stack: SPIRE server and agent, demo workloads, and the Control Room.
+# The full stack: SPIRE server and agent, and the Control Room.
 # Start it with `make up` (runs scripts/bootstrap.sh), not `docker compose up`,
 # because the agent needs a trust bundle and join token created first.
 name: spire-control-room
@@ -20,7 +20,7 @@ services:
       interval: 2s
       retries: 30
 
-  # Attests to the server, then hands SVIDs to workloads over the Workload API socket.
+  # Attests to the server, then hands SVIDs to workloads on the same machine.
   spire-agent:
     image: ghcr.io/spiffe/spire-agent:1.14.0
     # JOIN_TOKEN comes from deploy/.env, written by scripts/bootstrap.sh. It is single-use.
@@ -31,7 +31,6 @@ services:
     volumes:
       - ./spire:/opt/spire/conf/agent:ro
       - agent-data:/opt/spire/data/agent
-      - agent-socket:/run/spire/sockets
     healthcheck:
       test: ["CMD", "/opt/spire/bin/spire-agent", "healthcheck", "-socketPath", "/run/spire/sockets/agent.sock"]
       interval: 2s
@@ -52,52 +51,7 @@ services:
     volumes:
       - server-socket:/run/spire/server:ro
 
-  # Demo workloads. They share the agent's process namespace so the agent's
-  # "unix" attestor can read their UIDs; the UID decides each one's identity.
-  demo-server:
-    build: &workload-build
-      context: ..
-      dockerfile: deploy/Dockerfile
-      target: workload
-    user: "1001"
-    pid: "service:spire-agent"
-    environment:
-      MODE: server
-    volumes:
-      - agent-socket:/run/spire/sockets:ro
-    depends_on:
-      spire-agent:
-        condition: service_healthy
-    # The demo client connects to "server:8443".
-    networks:
-      default:
-        aliases: [server]
-
-  demo-client:
-    build: *workload-build
-    user: "1002"
-    pid: "service:spire-agent"
-    environment:
-      MODE: client
-    volumes:
-      - agent-socket:/run/spire/sockets:ro
-    depends_on: [demo-server]
-
-  # Same code as the client but a different UID, so the server rejects it.
-  # Start it with: make intruder
-  demo-intruder:
-    build: *workload-build
-    user: "1003"
-    pid: "service:spire-agent"
-    profiles: ["intruder"]
-    environment:
-      MODE: client
-    volumes:
-      - agent-socket:/run/spire/sockets:ro
-    depends_on: [demo-server]
-
 volumes:
   server-data:
   server-socket:
   agent-data:
-  agent-socket:

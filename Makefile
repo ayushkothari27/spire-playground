@@ -18,16 +18,12 @@ up: ## Start everything and open http://localhost:8080
 
 .PHONY: down
 down: ## Stop everything and delete all SPIRE state
-	$(COMPOSE) --profile intruder down -v --remove-orphans
+	$(COMPOSE) down -v --remove-orphans
 	rm -f deploy/.env deploy/spire/bootstrap.crt
 
 .PHONY: logs
 logs: ## Follow logs from all services
 	$(COMPOSE) logs -f
-
-.PHONY: intruder
-intruder: ## Start the intruder workload (rejected by the demo server)
-	$(COMPOSE) --profile intruder up -d --build demo-intruder
 
 ## ---- Development ----
 
@@ -44,7 +40,7 @@ test-web: web-deps ## Run frontend tests
 
 .PHONY: lint
 lint: ## Check formatting and run go vet + TypeScript checks
-	@test -z "$$(gofmt -l cmd internal demo web)" || (echo "Run 'gofmt -w' on:"; gofmt -l cmd internal demo web; exit 1)
+	@test -z "$$(gofmt -l cmd internal web)" || (echo "Run 'gofmt -w' on:"; gofmt -l cmd internal web; exit 1)
 	go vet ./...
 	$(NODE) npm run typecheck
 
